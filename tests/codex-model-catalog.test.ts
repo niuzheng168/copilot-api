@@ -49,12 +49,12 @@ function parse(body: string | null): CodexModelsResponse {
 }
 
 describe("Codex model catalog", () => {
-  test.each(["gpt-6.2-sol", "gpt-6.2-astra"])(
+  test.each(["gpt-6.2-sol", "gpt-6.3-astra"])(
     "keeps %s available when the upstream catalog cannot be fetched",
     (slug) => {
       const entry = catalog.models.find((item) => item.slug === slug)
       expect(entry).toMatchObject({
-        display_name: slug === "gpt-6.2-sol" ? "GPT-6.2 Sol" : "GPT-6.2 Astra",
+        display_name: slug === "gpt-6.2-sol" ? "GPT-6.2 Sol" : "GPT-6.3 Astra",
         context_window: 872_000,
         max_context_window: 872_000,
         auto_compact_token_limit: 722_000,

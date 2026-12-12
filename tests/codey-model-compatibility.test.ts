@@ -234,8 +234,8 @@ test("a future package can declare a new successor without changing migration co
   expect(futureCatalog.models[0]?.slug).toBe("gpt-7-future")
 })
 
-function gpt62Fixture(selected: string, catalogUpdated = false) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codey-gpt62-"))
+function managedCatalogFixture(selected: string, catalogUpdated = false) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "codey-catalog-"))
   tempDirs.push(directory)
   process.env.CODEY_MANAGED = "true"
   process.env.CODEX_HOME = directory
@@ -244,12 +244,20 @@ function gpt62Fixture(selected: string, catalogUpdated = false) {
   const policy = {
     schema: 1,
     activeModel: "gpt-6.2-sol",
-    selectableModels: ["gpt-6.2-sol", "gpt-6.2-astra"],
-    retiredModels: ["gpt-6.1-sol", "gpt-6-astra", "codex/gpt-6-astra"],
+    selectableModels: ["gpt-6.2-sol", "gpt-6.3-astra"],
+    retiredModels: [
+      "gpt-6.1-sol",
+      "gpt-6-astra",
+      "codex/gpt-6-astra",
+      "gpt-6.2-astra",
+      "codex/gpt-6.2-astra",
+    ],
     replacements: {
       "gpt-6.1-sol": "gpt-6.2-sol",
-      "gpt-6-astra": "gpt-6.2-astra",
-      "codex/gpt-6-astra": "gpt-6.2-astra",
+      "gpt-6-astra": "gpt-6.3-astra",
+      "codex/gpt-6-astra": "gpt-6.3-astra",
+      "gpt-6.2-astra": "gpt-6.3-astra",
+      "codex/gpt-6.2-astra": "gpt-6.3-astra",
     },
     aliases: {},
     contextWindow: 872_000,
@@ -292,12 +300,14 @@ function gpt62Fixture(selected: string, catalogUpdated = false) {
 for (const catalogUpdated of [false, true]) {
   test.each([
     ["gpt-6.1-sol", "gpt-6.2-sol"],
-    ["gpt-6-astra", "gpt-6.2-astra"],
-    ["codex/gpt-6-astra", "gpt-6.2-astra"],
+    ["gpt-6-astra", "gpt-6.3-astra"],
+    ["codex/gpt-6-astra", "gpt-6.3-astra"],
+    ["gpt-6.2-astra", "gpt-6.3-astra"],
+    ["codex/gpt-6.2-astra", "gpt-6.3-astra"],
   ])(
     `upgrades %s at startup (catalog already refreshed: ${catalogUpdated})`,
     (selected, target) => {
-      const f = gpt62Fixture(selected, catalogUpdated)
+      const f = managedCatalogFixture(selected, catalogUpdated)
       expect(migrateCodeyManagedCodexModelFiles()).toBe(target)
       const expected = f.before
         .replace(`model = '${selected}'`, `model = '${target}'`)
@@ -307,7 +317,7 @@ for (const catalogUpdated of [false, true]) {
         marker: "keep",
         models: [
           { slug: "gpt-6.2-sol", context_window: 872_000 },
-          { slug: "gpt-6.2-astra", context_window: 872_000 },
+          { slug: "gpt-6.3-astra", context_window: 872_000 },
           { slug: "owner/custom", label: "Keep" },
         ],
       })
@@ -320,10 +330,10 @@ for (const catalogUpdated of [false, true]) {
   )
 }
 
-test.each(["owner/custom", "gpt-6.2-sol", "gpt-6.2-astra"])(
+test.each(["owner/custom", "gpt-6.2-sol", "gpt-6.3-astra"])(
   "startup leaves an explicit %s selection and settings unchanged",
   (selected) => {
-    const f = gpt62Fixture(selected)
+    const f = managedCatalogFixture(selected)
     const modelsBefore = fs.readFileSync(f.modelsFile, "utf8")
     expect(migrateCodeyManagedCodexModelFiles()).toBeNull()
     expect(fs.readFileSync(f.configFile, "utf8")).toBe(f.before)
@@ -332,7 +342,7 @@ test.each(["owner/custom", "gpt-6.2-sol", "gpt-6.2-astra"])(
 )
 
 test("startup migrates the old managed compaction limit but keeps a custom context limit", () => {
-  const f = gpt62Fixture("gpt-6.1-sol", true)
+  const f = managedCatalogFixture("gpt-6.1-sol", true)
   const before = f.before.replace("922000", "12345").replace("123456", "762000")
   fs.writeFileSync(f.configFile, before)
   expect(migrateCodeyManagedCodexModelFiles()).toBe("gpt-6.2-sol")
@@ -348,7 +358,7 @@ test.each([
 ])(
   "rejects an invalid replacement policy before changing files: %j",
   ({ replacements }) => {
-    const f = gpt62Fixture("gpt-6-astra")
+    const f = managedCatalogFixture("gpt-6-astra")
     fs.writeFileSync(
       f.policyFile,
       JSON.stringify({ ...f.policy, replacements }),

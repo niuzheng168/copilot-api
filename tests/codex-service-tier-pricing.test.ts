@@ -61,6 +61,24 @@ describe("Codex service tier price estimates", () => {
     })
   })
 
+  for (const [inputTokens, serviceTier, expected] of [
+    [271_950, "default", 2_176_516_000],
+    [271_951, "default", 4_352_648_000],
+    [271_951, "fast", 8_705_296_000],
+  ] as const) {
+    test(`prices GPT-6.3 Astra for ${inputTokens} fresh input tokens at ${serviceTier} tier`, () => {
+      // The 40 cache reads and 10 cache writes count toward the 272K boundary.
+      expect(
+        resolveTokenUsageCost({
+          ...usage,
+          model: "gpt-6.3-astra",
+          input_tokens: inputTokens,
+          serviceTier,
+        })?.total_cost_nanos,
+      ).toBe(expected)
+    })
+  }
+
   test.each([
     ["gpt-6.2-sol", 544_206_000],
     ["gpt-6.2-astra", 2_176_824_000],

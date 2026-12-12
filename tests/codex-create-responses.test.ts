@@ -63,7 +63,7 @@ describe("codex api helpers", () => {
     expect("stream" in payload).toBe(false)
   })
 
-  test.each(["gpt-6.2-sol", "gpt-6.2-astra"])(
+  test.each(["gpt-6.2-sol", "gpt-6.3-astra"])(
     "forwards %s and its selected effort without substituting another model",
     (model) => {
       expect(
@@ -236,7 +236,7 @@ describe("codex api helpers", () => {
       "gpt-6-sol",
       "gpt-6.1-sol",
       "gpt-6.2-sol",
-      "gpt-6.2-astra",
+      "gpt-6.3-astra",
       "codex-auto-review",
       "gpt-reserve",
     ])
@@ -290,13 +290,16 @@ describe("codex api helpers", () => {
     expect(gpt61Sol?.capabilities.supports.reasoning_effort).not.toContain(
       "ultra",
     )
-    for (const id of ["gpt-6.2-sol", "gpt-6.2-astra"]) {
+    for (const [id, context, prompt] of [
+      ["gpt-6.2-sol", 872_000, 872_000],
+      ["gpt-6.3-astra", 1_050_000, 922_000],
+    ] as const) {
       expect(models.data.find((model) => model.id === id)).toMatchObject({
         id,
         capabilities: {
           limits: {
-            max_context_window_tokens: 872_000,
-            max_prompt_tokens: 872_000,
+            max_context_window_tokens: context,
+            max_prompt_tokens: prompt,
             max_output_tokens: 128_000,
           },
           supports: {

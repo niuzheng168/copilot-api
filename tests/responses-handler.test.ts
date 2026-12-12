@@ -1028,7 +1028,18 @@ describe("responses handler token usage", () => {
     )
   })
 
-  test("uses websocket transport by default for dual-endpoint models", async () => {
+  test("does not substitute an older Astra when Copilot has not advertised 6.3", async () => {
+    state.models!.data[0].id = "gpt-6.2-astra"
+    const response = await createApp().request("/v1/responses", {
+      body: JSON.stringify({ model: "gpt-6.3-astra", input: "hello" }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    })
+    expect(response.status).toBe(400)
+    expect(createResponses).not.toHaveBeenCalled()
+  })
+
+  test("forwards the advertised Astra ID and uses websocket by default for dual-endpoint models", async () => {
     state.models = {
       object: "list",
       data: [
@@ -1038,7 +1049,7 @@ describe("responses handler token usage", () => {
               max_prompt_tokens: 128000,
             },
           },
-          id: "gpt-test",
+          id: "gpt-6.3-astra",
           supported_endpoints: ["/responses", "ws:/responses"],
         },
       ],
@@ -1051,7 +1062,7 @@ describe("responses handler token usage", () => {
     const response = await app.request("/v1/responses", {
       body: JSON.stringify({
         input: "hello",
-        model: "gpt-test",
+        model: "gpt-6.3-astra",
       }),
       headers: {
         "content-type": "application/json",
@@ -1061,6 +1072,7 @@ describe("responses handler token usage", () => {
 
     expect(response.status).toBe(200)
     expect(createResponses).toHaveBeenCalledTimes(1)
+    expect(createResponses.mock.calls[0][0].model).toBe("gpt-6.3-astra")
     expect(createResponses.mock.calls[0][1]?.transport).toBe("websocket")
     expect(createResponses.mock.calls[0][1]?.initiator).toBe("user")
     expect(createResponses.mock.calls[0][1]?.subagentMarker).toBeNull()

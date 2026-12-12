@@ -206,6 +206,22 @@ export class BuiltinProviderModelRegistry {
           output: 40,
         },
       },
+      "gpt-6.3-astra": {
+        // Standard text rates, including the default 30-minute cache write.
+        // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+        pricing: {
+          tiers: [
+            {
+              cacheCreationInput: 10,
+              cachedInput: 0.4,
+              input: 8,
+              maxInputTokens: 272_000,
+              output: 40,
+            },
+            { cacheCreationInput: 20, cachedInput: 0.8, input: 16, output: 60 },
+          ],
+        },
+      },
     },
     dashscope: {
       "glm-5.3": {

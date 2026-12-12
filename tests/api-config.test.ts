@@ -4,6 +4,7 @@ import type { State } from "~/lib/state"
 
 import {
   copilotHeaders,
+  copilotModelsHeaders,
   githubHeaders,
   githubUserHeaders,
   prepareForCompact,
@@ -22,7 +23,7 @@ const proxyState: State = {
   copilotApiUrl: "https://api.individual.githubcopilot.com",
   githubToken: "test-github-token",
   copilotToken: "test-copilot-token",
-  vsCodeVersion: "1.140.0",
+  vsCodeVersion: "1.148.0",
   vsCodeDeviceId: "device-1",
   vsCodeSessionId: "session-1",
   macMachineId: "machine-1",
@@ -78,24 +79,28 @@ test("prepareMessageProxyHeaders uses the captured casing and GitHub credentials
     "VScode-SessionId": "session-1",
     "VScode-MachineId": "machine-1",
     "Editor-Device-Id": "device-1",
-    "Editor-Plugin-Version": "copilot-chat/1.140.0",
-    "Editor-Version": "vscode/1.140.0",
+    "Editor-Plugin-Version": "copilot-chat/1.148.0",
+    "Editor-Version": "vscode/1.148.0",
   })
   expect(headers["X-Request-Id"]).not.toBe("original-request-id")
 })
 
-test("Copilot requests use the upgraded VS Code and Copilot Chat versions", async () => {
+test("Copilot discovery and inference use the VS Code / Copilot Chat pair that supports GPT-6.3 Astra", async () => {
   const vsCodeVersion = await getVSCodeVersion()
-  const headers = copilotHeaders({ ...proxyState, vsCodeVersion })
-
-  expect(headers["editor-version"]).toBe("vscode/1.140.0")
-  expect(headers["editor-plugin-version"]).toBe("copilot-chat/0.68.0")
-  expect(headers["user-agent"]).toBe("GitHubCopilotChat/0.68.0")
+  const runtime = { ...proxyState, vsCodeVersion }
+  for (const headers of [
+    copilotModelsHeaders(runtime),
+    copilotHeaders(runtime),
+  ]) {
+    expect(headers["editor-version"]).toBe("vscode/1.148.0")
+    expect(headers["editor-plugin-version"]).toBe("copilot-chat/0.76.0")
+    expect(headers["user-agent"]).toBe("GitHubCopilotChat/0.76.0")
+  }
   expect(githubHeaders(proxyState)["user-agent"]).toBe(
-    "GitHubCopilotChat/0.68.0",
+    "GitHubCopilotChat/0.76.0",
   )
   expect(githubUserHeaders(proxyState)["user-agent"]).toBe(
-    "GitHubCopilotChat/0.68.0",
+    "GitHubCopilotChat/0.76.0",
   )
 })
 

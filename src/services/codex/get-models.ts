@@ -8,6 +8,7 @@ interface CodexModelDefinition {
   contextWindow: number
   id: string
   input: Array<"text" | "image">
+  maxPromptTokens?: number
   maxTokens: number
   name: string
   reasoningEfforts: Array<string>
@@ -71,11 +72,12 @@ const CODEX_MODELS: Array<CodexModelDefinition> = [
     reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
   },
   {
-    contextWindow: 872_000,
-    id: "gpt-6.2-astra",
+    contextWindow: 1_050_000,
+    id: "gpt-6.3-astra",
     input: ["text", "image"],
+    maxPromptTokens: 922_000,
     maxTokens: 128_000,
-    name: "GPT-6.2 Astra",
+    name: "GPT-6.3 Astra",
     reasoningEfforts: ["low", "medium", "high", "xhigh", "max"],
   },
   ...["codex-auto-review", "gpt-reserve"].map((id) => ({
@@ -122,7 +124,7 @@ function normalizeCodexModel(model: CodexModelDefinition): Model {
       limits: {
         max_context_window_tokens: model.contextWindow,
         max_output_tokens: model.maxTokens,
-        max_prompt_tokens: model.contextWindow,
+        max_prompt_tokens: model.maxPromptTokens ?? model.contextWindow,
       },
       object: "model_capabilities",
       supports: {

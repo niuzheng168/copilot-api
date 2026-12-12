@@ -1501,9 +1501,9 @@
       "multi_agent_version": null
     },
     {
-      "slug": "gpt-6.2-astra",
-      "display_name": "GPT-6.2 Astra",
-      "description": "GPT-6.2 Astra with an 872K prompt context, using the selected model without redirects.",
+      "slug": "gpt-6.3-astra",
+      "display_name": "GPT-6.3 Astra",
+      "description": "GPT-6.3 Astra with an 872K prompt context, using the selected model without redirects.",
       "default_reasoning_level": "max",
       "supported_reasoning_levels": [
         {
