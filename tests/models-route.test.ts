@@ -77,6 +77,9 @@ await mock.module("~/lib/token", () => ({
 }))
 
 const { state } = await import("~/lib/state")
+const { resetProviderModelDiscoveryCache } = await import(
+  "~/routes/models/model-discovery"
+)
 const { modelRoutes } = await import("~/routes/models/route")
 const { providerModelRoutes } = await import("~/routes/provider/models/route")
 
@@ -341,6 +344,7 @@ function createApp(fullCatalog = true) {
 }
 
 beforeEach(() => {
+  resetProviderModelDiscoveryCache()
   setRouteConfig({})
   installModelsDevCatalog(modelsDevCatalogFixture)
   enabledProviders = []
@@ -356,6 +360,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetProviderModelDiscoveryCache()
   PATHS.CONFIG_PATH = originalConfigPath
   invalidateConfigCache()
   if (catalogConfigDir)
@@ -3045,5 +3050,140 @@ describe("model routes", () => {
     expect(body.data.map((model) => model.id)).not.toContain("gpt-6-astra")
     expect(body.data.map((model) => model.id)).toContain("gpt-5.6-sol")
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test("caches external provider model discovery and deduplicates concurrent requests", async () => {
+    enabledProviders = ["custom"]
+    providerConfigs = {
+      custom: createProviderConfig("custom", "https://custom.example"),
+    }
+    state.models = createCopilotModels(["gemini-4-neon"])
+
+    let resolveFetch!: (response: Response) => void
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve
+        }),
+    )
+
+    const app = createApp()
+    const first = app.request("/models")
+    const second = app.request("/models")
+    await Promise.resolve()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    resolveFetch(Response.json({ data: [{ id: "custom-model" }] }))
+    const [res1, res2] = await Promise.all([first, second])
+    expect(res1.status).toBe(200)
+    expect(res2.status).toBe(200)
+
+    const third = await app.request("/models")
+    expect(third.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const body = (await third.json()) as { data: Array<{ id: string }> }
+    expect(body.data.map((model) => model.id)).toEqual([
+      "gemini-4-neon",
+      "custom/custom-model",
+    ])
+  })
+
+  test("cools down failing external providers so subsequent /models requests do not stall", async () => {
+    enabledProviders = ["broken"]
+    providerConfigs = {
+      broken: createProviderConfig("broken", "https://broken.example"),
+    }
+    state.models = createCopilotModels(["gemini-4-neon"])
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response("Service Unavailable", { status: 503 })),
+    )
+
+    const app = createApp()
+    const first = await app.request("/models")
+    expect(first.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    const second = await app.request("/models")
+    expect(second.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const body = (await second.json()) as { data: Array<{ id: string }> }
+    expect(body.data.map((model) => model.id)).toEqual(["gemini-4-neon"])
+
+    // Changing the endpoint invalidates the cache key immediately.
+    providerConfigs.broken = createProviderConfig(
+      "broken",
+      "https://recovered.example",
+    )
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json({ data: [{ id: "recovered-model" }] })),
+    )
+    const third = await app.request("/models")
+    expect(third.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const recoveredBody = (await third.json()) as {
+      data: Array<{ id: string }>
+    }
+    expect(recoveredBody.data.map((model) => model.id)).toEqual([
+      "gemini-4-neon",
+      "broken/recovered-model",
+    ])
+  })
+
+  test("serves stale cached provider models immediately while refreshing in background and keeps last-known-good on error", async () => {
+    enabledProviders = ["flaky"]
+    providerConfigs = {
+      flaky: createProviderConfig("flaky", "https://flaky.example"),
+    }
+    state.models = createCopilotModels(["gemini-4-neon"])
+    fetchMock.mockImplementationOnce(() =>
+      Promise.resolve(Response.json({ data: [{ id: "cached-model" }] })),
+    )
+
+    const originalNow = Date.now
+    let now = 1_000_000
+    Date.now = () => now
+    try {
+      const app = createApp()
+      const initial = await app.request("/models")
+      expect(initial.status).toBe(200)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      // Advance past the 60s TTL and make background refresh fail.
+      now += 61_000
+      let resolveRefresh!: (response: Response) => void
+      fetchMock.mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveRefresh = resolve
+          }),
+      )
+
+      const stale = await app.request("/models")
+      expect(stale.status).toBe(200)
+      const staleBody = (await stale.json()) as { data: Array<{ id: string }> }
+      expect(staleBody.data.map((model) => model.id)).toEqual([
+        "gemini-4-neon",
+        "flaky/cached-model",
+      ])
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+
+      resolveRefresh(new Response("Service Unavailable", { status: 503 }))
+      await Promise.resolve()
+      await Promise.resolve()
+
+      // Still returns last-known-good during cooldown without refetching.
+      const afterError = await app.request("/models")
+      expect(afterError.status).toBe(200)
+      const afterErrorBody = (await afterError.json()) as {
+        data: Array<{ id: string }>
+      }
+      expect(afterErrorBody.data.map((model) => model.id)).toEqual([
+        "gemini-4-neon",
+        "flaky/cached-model",
+      ])
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {
+      Date.now = originalNow
+    }
   })
 })

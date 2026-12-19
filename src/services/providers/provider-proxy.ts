@@ -303,11 +303,13 @@ const PROVIDER_MODELS_TIMEOUT_MS = 15_000
 export async function forwardProviderModels(
   providerConfig: ResolvedProviderConfig,
   requestHeaders: Headers,
+  options: { timeoutMs?: number } = {},
 ): Promise<Response> {
+  const timeoutMs = options.timeoutMs ?? PROVIDER_MODELS_TIMEOUT_MS
   return await fetch(resolveProviderEndpointUrl(providerConfig, "models"), {
     method: "GET",
     headers: buildProviderUpstreamHeaders(providerConfig, requestHeaders),
-    signal: AbortSignal.timeout(PROVIDER_MODELS_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   })
 }
 

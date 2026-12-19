@@ -146,6 +146,92 @@ function normalizeProviderModels(
     .filter((model): model is ClientModel => model !== null)
 }
 
+export const PROVIDER_MODEL_DISCOVERY_TIMEOUT_MS = 3_000
+export const PROVIDER_MODEL_CACHE_TTL_MS = 60_000
+export const PROVIDER_MODEL_FAILURE_COOLDOWN_MS = 30_000
+
+interface ProviderModelCacheEntry {
+  records: Array<Record<string, unknown>>
+  expiresAt: number
+  hasUpstreamSuccess: boolean
+}
+
+const providerModelCache = new Map<string, ProviderModelCacheEntry>()
+const providerModelInFlight = new Map<
+  string,
+  Promise<Array<Record<string, unknown>>>
+>()
+
+function getProviderModelCacheKey(
+  providerConfig: ResolvedProviderConfig,
+): string {
+  return [
+    providerConfig.name,
+    providerConfig.type,
+    providerConfig.baseUrl,
+    providerConfig.authType,
+    providerConfig.apiKey,
+  ].join("\0")
+}
+
+export function resetProviderModelDiscoveryCache(): void {
+  providerModelCache.clear()
+  providerModelInFlight.clear()
+}
+
+async function fetchProviderModelRecordsUncached(
+  providerConfig: ResolvedProviderConfig,
+  requestHeaders: Headers,
+  previous?: ProviderModelCacheEntry,
+): Promise<ProviderModelCacheEntry> {
+  const fallback = (
+    reason: ProviderModelsFallbackReason,
+    details: Record<string, unknown> = {},
+  ): ProviderModelCacheEntry => {
+    const fallbackModels = getFallbackProviderModelRecords(
+      providerConfig.name,
+      reason,
+      details,
+    )
+    if (previous?.hasUpstreamSuccess) {
+      return {
+        records: previous.records,
+        expiresAt: Date.now() + PROVIDER_MODEL_FAILURE_COOLDOWN_MS,
+        hasUpstreamSuccess: true,
+      }
+    }
+    return {
+      records: fallbackModels,
+      expiresAt: Date.now() + PROVIDER_MODEL_FAILURE_COOLDOWN_MS,
+      hasUpstreamSuccess: false,
+    }
+  }
+
+  try {
+    const response = await forwardProviderModels(
+      providerConfig,
+      requestHeaders,
+      { timeoutMs: PROVIDER_MODEL_DISCOVERY_TIMEOUT_MS },
+    )
+    if (!response.ok) {
+      return fallback("non_ok", { statusCode: response.status })
+    }
+
+    const body: unknown = await response.json()
+    if (!isRecord(body) || !Array.isArray(body.data)) {
+      return fallback("invalid_body")
+    }
+
+    return {
+      records: body.data.filter(isRecord),
+      expiresAt: Date.now() + PROVIDER_MODEL_CACHE_TTL_MS,
+      hasUpstreamSuccess: true,
+    }
+  } catch (error) {
+    return fallback("error", { error })
+  }
+}
+
 export async function getProviderModelRecords(
   providerConfig: ResolvedProviderConfig,
   requestHeaders: Headers,
@@ -157,28 +243,43 @@ export async function getProviderModelRecords(
     return getBuiltinProviderModelRecords("xai")
   }
 
-  try {
-    const response = await forwardProviderModels(providerConfig, requestHeaders)
-    if (!response.ok) {
-      return getFallbackProviderModelRecords(providerConfig.name, "non_ok", {
-        statusCode: response.status,
-      })
-    }
-
-    const body: unknown = await response.json()
-    if (!isRecord(body) || !Array.isArray(body.data)) {
-      return getFallbackProviderModelRecords(
-        providerConfig.name,
-        "invalid_body",
-      )
-    }
-
-    return body.data.filter(isRecord)
-  } catch (error) {
-    return getFallbackProviderModelRecords(providerConfig.name, "error", {
-      error,
-    })
+  const cacheKey = getProviderModelCacheKey(providerConfig)
+  const cached = providerModelCache.get(cacheKey)
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.records
   }
+
+  const refresh = (): Promise<Array<Record<string, unknown>>> => {
+    const existing = providerModelInFlight.get(cacheKey)
+    if (existing) {
+      return existing
+    }
+    const pending = fetchProviderModelRecordsUncached(
+      providerConfig,
+      requestHeaders,
+      cached,
+    )
+      .then((entry) => {
+        providerModelCache.set(cacheKey, entry)
+        return entry.records
+      })
+      .finally(() => {
+        if (providerModelInFlight.get(cacheKey) === pending) {
+          providerModelInFlight.delete(cacheKey)
+        }
+      })
+    providerModelInFlight.set(cacheKey, pending)
+    return pending
+  }
+
+  // Return stale cached records immediately and refresh in the background so
+  // an unreachable external provider never blocks aggregated /models calls.
+  if (cached) {
+    void refresh()
+    return cached.records
+  }
+
+  return await refresh()
 }
 
 type ProviderModelSelector = (
